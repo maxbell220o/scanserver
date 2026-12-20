@@ -1,0 +1,17 @@
+name: "Scan Server"
+slug: "scanserver"
+description: "Netzwerk-Scanner entdecken, manuell scannen oder QR-gesteuert ablegen."
+version: "0.1.0"
+arch:
+  - amd64
+  - aarch64
+startup: application
+boot: auto
+init: false
+ingress: true
+ingress_port: 5000
+ingress_entry: /
+panel_icon: mdi:scanner
+panel_title: "Scan Server"
+map:
+  - media:rw
