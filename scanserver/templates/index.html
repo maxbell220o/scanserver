@@ -33,6 +33,9 @@
     <label>Einzug
       <select id="scan-source"><option value="Platen">Flachbett</option><option value="Feeder">ADF / Dokumenteneinzug</option></select>
     </label>
+    <label>Beidseitig
+      <select id="duplex-mode"><option value="simplex">Einseitig</option><option value="adf">Automatisch (ADF Duplex)</option><option value="manual">Manuell (Stapel wenden)</option></select>
+    </label>
     <label>Auflösung
       <select id="scan-dpi"><option value="150">150 dpi</option><option value="200">200 dpi</option><option value="300" selected>300 dpi</option><option value="600">600 dpi</option></select>
     </label>
@@ -40,17 +43,22 @@
       <select id="scan-color"><option value="RGB24">Farbe</option><option value="Grayscale8">Graustufen</option><option value="BlackAndWhite1">Schwarz-Weiß</option></select>
     </label>
   </div>
+  <label id="pending-scan-picker-wrap" class="pending-scan-picker" hidden>Offener Scan-Stapel
+    <select id="pending-scan-picker"></select>
+  </label>
   <button id="scan-button" class="button primary" type="button" disabled>Jetzt scannen</button>
   <p id="scan-status" class="status-message" role="status"></p>
   <div id="scan-preview" class="scan-preview" hidden></div>
+  <div id="crop-review" class="crop-review" hidden></div>
   <div id="manual-save" class="manual-save" hidden>
     <label>Dateiname <input id="scan-filename" type="text" value="Scan"></label>
     <label>Ordner <select id="scan-folder"></select></label>
     <label>Dateiformat
-      <select id="scan-format"><option value="pdf">PDF (mehrseitig)</option><option value="jpg">JPG (ein Bild je Seite)</option><option value="png">PNG (ein Bild je Seite)</option></select>
+      <select id="scan-format"><option value="pdf">PDF (mehrseitig)</option><option value="pdf-single">Einzel-PDF je Seite</option><option value="jpg">JPG (ein Bild je Seite)</option><option value="png">PNG (ein Bild je Seite)</option></select>
     </label>
-    <label class="check"><input id="scan-icloud" type="checkbox"> Zusätzlich in iCloud Drive speichern</label>
     <button id="save-button" class="button primary" type="button">Scan speichern</button>
+    <button id="crop-button" class="button secondary" type="button">Seitenränder erkennen</button>
+    <button id="clear-pages-button" class="button secondary" type="button">Stapel leeren</button>
   </div>
 </section>
 {% endblock %}

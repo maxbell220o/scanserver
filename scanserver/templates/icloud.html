@@ -2,9 +2,9 @@
 {% block content %}
 <section class="panel">
   <div class="section-title">
-    <div><p class="eyebrow">CLOUD-ZIEL</p><h2>iCloud Drive verbinden</h2></div>
+    <div><p class="eyebrow">PFLICHTVERBINDUNG</p><h2>iCloud Drive verbinden</h2></div>
   </div>
-  <p class="help">Scans werden unter „Scan Server“ in iCloud Drive abgelegt. Apple-Anmeldung und Bestätigung laufen direkt über den Server; Zugangsdaten nicht teilen. Rclones gespeichertes Passwort ist nur obfuskiert, nicht verschlüsselt.</p>
+  <p class="help">iCloud Drive ist das primäre und erforderliche Speicherziel für Scans. Ohne aktive Verbindung können Scan-Stapel nicht gespeichert werden. Apple-Anmeldung und Bestätigung laufen direkt über den Server; Zugangsdaten nicht teilen. Rclones gespeichertes Passwort ist nur obfuskiert, nicht verschlüsselt.</p>
   <form id="icloud-form" class="form-grid icloud-form">
     <label>Apple-ID
       <input id="apple-id" type="email" autocomplete="username" required>
@@ -27,6 +27,6 @@
   <div class="section-title">
     <div><p class="eyebrow">SPEICHERORT</p><h2>iCloud-Ablage</h2></div>
   </div>
-  <p class="muted">QR-Regeln und manuelle Scans können iCloud als zusätzliches Ziel aktivieren. Die lokale Kopie bleibt unter <code>/media/scanserver</code> erhalten.</p>
+  <p class="muted">Nach erfolgreichem Upload bleibt eine lokale Spiegelkopie unter <code>/media/scanserver</code> erhalten.</p>
 </section>
 {% endblock %}

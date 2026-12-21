@@ -2,29 +2,18 @@
 {% block content %}
 <section class="panel">
   <div class="section-title">
-    <div><p class="eyebrow">AUTOMATISCHE ABLAGE</p><h2>QR-Code-Regel anlegen</h2></div>
+    <div><p class="eyebrow">AI-FREUNDLICHES FORMAT</p><h2>Selbstbeschreibender QR-Code</h2></div>
   </div>
-  <p class="help">Der Scanserver liest den QR-Code im Dokument und verwendet die passende Regel. Noch keine passende Regel? Der Scan bleibt erhalten und kann manuell gespeichert werden.</p>
-  <form id="route-form" class="form-grid route-form">
-    <label>QR-Code-Inhalt
-      <input id="route-code" type="text" placeholder="Exakter Text im QR-Code" required>
-    </label>
-    <label>Zielordner <select id="route-folder"></select></label>
-    <label>Dateiname <input id="route-filename" type="text" value="Scan"></label>
-    <label>Dateiformat
-      <select id="route-format"><option value="pdf">PDF (mehrseitig)</option><option value="jpg">JPG je Seite</option><option value="png">PNG je Seite</option></select>
-    </label>
-    <label class="check"><input id="route-icloud" type="checkbox"> Zusätzlich nach iCloud Drive kopieren</label>
-    <button class="button primary" type="submit">Regel speichern</button>
-  </form>
-  <p id="route-status" class="status-message" role="status"></p>
+  <p class="help">Der QR-Code enthält direkt die Ablageinformationen. Du musst ihn weder auf dem Scan Server erzeugen noch vorher als Regel registrieren. Lass eine AI den folgenden JSON-Inhalt als normalen QR-Code codieren; der Server liest und validiert ihn beim Scannen.</p>
+  <pre id="qr-payload" class="qr-payload"></pre>
+  <button id="copy-qr-payload" class="button secondary" type="button">JSON kopieren</button>
+  <p class="help">Erlaubte Formate: <code>pdf</code> (mehrseitig), <code>pdf-single</code> (ein PDF pro Seite), <code>jpg</code> oder <code>png</code>. Der Ordner wird unter „Scan Server“ in iCloud Drive angelegt.</p>
 </section>
 
 <section class="panel">
   <div class="section-title">
-    <div><p class="eyebrow">REGELN & ETIKETTEN</p><h2>Eingerichtete QR-Codes</h2></div>
-    <button id="refresh-routes" class="button secondary" type="button">Aktualisieren</button>
+    <div><p class="eyebrow">BEISPIELAUFTRAG FÜR EINE AI</p><h2>QR-Code erzeugen lassen</h2></div>
   </div>
-  <div id="route-list" class="route-list"><p class="muted">QR-Regeln werden geladen …</p></div>
+  <p class="muted">„Erzeuge einen QR-Code, dessen Inhalt exakt diesem JSON entspricht: <code>{"app":"scanserver","version":1,"folder":"Rechnungen/2026","filename":"Rechnung","format":"pdf"}</code>“</p>
 </section>
 {% endblock %}

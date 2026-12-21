@@ -2,41 +2,49 @@
 
 ## Projektzweck
 
-Dies ist eine Home-Assistant-App (Supervisor Ingress), die Mopria/eSCL-
-Netzwerkscanner findet und Scan-Dateien verwaltet. Sie ist eine eigenständige
-Python/Flask-App; die Windows-Anwendung StapelScan unter `scanner app` ist die
-Referenz für das eSCL-Protokoll, nicht eine Build-Abhängigkeit.
+Home-Assistant-App (Supervisor Ingress) zum Erkennen und Bedienen von
+Mopria/eSCL-Netzwerkscannern. Der Funktionsumfang orientiert sich bei
+Stapelverarbeitung an der Windows-Anwendung StapelScan. Ein MCP-Server ist
+ausdrücklich nicht Teil der aktuellen Aufgabe.
 
 ## Hauptabläufe
 
-- UI-Seiten: `/` (Scanner und Scannen), `/directories`, `/routes`, `/icloud`.
-- `POST /api/scanners/discover`: mDNS-Suche nach `_uscan._tcp` und
-  `_uscans._tcp`; gefundene Scanner werden nur im Arbeitsspeicher gehalten.
-- `POST /api/scan`: eSCL-Auftrag und Seitenabruf. Im manuellen Modus kommen
-  Scan-ID und Vorschau-URLs zurück. Im Automatikmodus wird QR erkannt, eine
-  passende Regel gesucht und die Datei direkt abgelegt.
-- `POST /api/scans/<id>/save`: manuelle Ablage als mehrseitiges PDF oder einzelne
-  JPG-/PNG-Seiten. Daten können zusätzlich mit Rclone in iCloud kopiert werden.
-- `/api/directories` und `/api/routes`: Ordner und QR-Zuordnungen verwalten.
-- `/api/icloud/*`: iCloud-Konfiguration mit möglicher Apple-2FA.
+- UI-Seiten: `/` (Scanner und Scannen), `/directories`, `/routes` (QR-Format),
+  `/icloud`.
+- `POST /api/scanners/discover` sucht per mDNS; manuelle Verbindung prüft
+  Scanner-IP, Port und eSCL-Fähigkeiten.
+- `POST /api/scan` scannt manuell oder sucht bei automatischer Ablage einen
+  QR-Code. Im manuellen Modus werden Scan-IDs und Seitenvorschauen geliefert.
+- `GET /api/scans` listet persistierte Stapel; `DELETE /api/scans/<id>` leert
+  einen Stapel. Seiten können gedreht, gelöscht, sortiert und zugeschnitten
+  werden. Noch offene Seiten und der manuelle Duplexzustand werden unter
+  `/data/pending_scans` persistiert.
+- `/api/scans/<id>/save` exportiert und lädt den Scan nach iCloud Drive. Ein
+  iCloud-Upload ist Pflicht; bei Fehlern bleibt der Stapel zum erneuten Versuch
+  erhalten.
+- QR-Inhalt ist selbstbeschreibendes JSON, z. B.
+  `{"app":"scanserver","version":1,"folder":"Rechnungen/2026","filename":"Rechnung","format":"pdf"}`.
+  Der Server dekodiert und validiert es, erstellt aber keine QR-Grafiken.
+  `pdf`, `pdf-single`, `jpg` und `png` sind unterstützte Formate. Vorhandene
+  einfache QR-Regeln sind nur als Legacy-Fallback erhalten.
+- iCloud wird über `/api/icloud/*` mit Rclone konfiguriert; Apple-2FA ist
+  möglich.
 
 ## Daten und Sicherheit
 
-- `DATA_DIR` (Home Assistant: `/data`): QR-Regeln, Rclone-Konfiguration und
-  Scan-Konfiguration.
-- `SCAN_DIR` (Home Assistant: `/media/scanserver`): fertige Scans.
+- `DATA_DIR` (Home Assistant: `/data`) enthält Einstellungen, Rclone-Konfig
+  und persistierte, noch nicht gespeicherte Scan-Stapel.
+- `SCAN_DIR` (Home Assistant: `/media/scanserver`) enthält lokale Spiegelkopien
+  abgeschlossener Scans.
 - API-Anfragen akzeptiert die App nur vom Supervisor-Ingress (`172.30.32.2`;
-  via `SUPERVISOR_IP` überschreibbar).
+  über `SUPERVISOR_IP` überschreibbar).
 - Ordnerpfade müssen relativ bleiben; Pfadsegmente `..` sind ungültig.
-- iCloud-Zugangsdaten weder protokollieren noch in Repository-Dateien speichern.
-- Manuell gescannte, noch nicht gespeicherte Seiten liegen nur im Arbeitsspeicher
-  und gehen bei einem Neustart verloren.
+- iCloud-Zugangsdaten weder protokollieren noch in Repository-Dateien ablegen.
 - Keine beliebigen Netzwerk-URLs aus API-Eingaben abrufen. Scanner-Endpunkte
-  kommen aus mDNS-Ergebnissen.
+  kommen aus mDNS-Ergebnissen oder privaten LAN-Adressen.
 
-## Entwicklung und Grenzen
+## Entwicklung
 
-Die App startet lokal mit Python über `python scanserver/app.py`; für lokale
-API-Tests muss `SUPERVISOR_IP` auf `127.0.0.1` gesetzt sein. Tests sollten
-Netzwerk, mDNS, Rclone und Apple-Login mocken. Der MCP-Server ist für einen
-späteren Arbeitsschritt vorgesehen und gehört aktuell nicht zum Funktionsumfang.
+Tests: `python -m unittest discover -s tests -v`. Netzwerk, mDNS, Rclone und
+Apple-Login in Tests mocken. Lokale API-Tests benötigen
+`SUPERVISOR_IP=127.0.0.1`.
