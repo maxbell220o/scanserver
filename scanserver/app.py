@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 import uuid
@@ -28,7 +29,6 @@ from zeroconf import ServiceBrowser, ServiceListener, Zeroconf
 
 APP_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("DATA_DIR", str(APP_DIR / "data"))).resolve()
-SCAN_DIR = Path(os.environ.get("SCAN_DIR", str(APP_DIR / "media"))).resolve()
 SETTINGS_FILE = DATA_DIR / "settings.json"
 RCLONE_CONFIG_FILE = DATA_DIR / "rclone.conf"
 PENDING_SCAN_DIR = DATA_DIR / "pending_scans"
@@ -41,7 +41,6 @@ MAX_BATCH_PAGES = 500
 RCLONE_RC_ADDRESS = "http://127.0.0.1:5579/"
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
-SCAN_DIR.mkdir(parents=True, exist_ok=True)
 PENDING_SCAN_DIR.mkdir(parents=True, exist_ok=True)
 
 app = Flask(
@@ -108,14 +107,11 @@ def safe_relative_path(value):
         raise ValueError("Bitte einen Ordner angeben.")
     normalized = value.replace("\\", "/").strip()
     if normalized.startswith("/") or re.match(r"^[A-Za-z]:", normalized):
-        raise ValueError("Der Ordnerpfad muss relativ zum Scan-Speicher sein.")
+        raise ValueError("Der Ordnerpfad muss relativ zu „Scan Server“ in iCloud Drive sein.")
     normalized = normalized.rstrip("/")
     path = Path(normalized)
     if path.is_absolute() or any(part in ("", ".", "..") for part in path.parts):
         raise ValueError("Der Ordnerpfad ist ungültig.")
-    target = (SCAN_DIR / path).resolve()
-    if not target.is_relative_to(SCAN_DIR):
-        raise ValueError("Der Ordner liegt außerhalb des Scan-Speichers.")
     return path
 
 
@@ -128,12 +124,19 @@ def safe_filename(value):
 
 
 def list_directories():
-    SCAN_DIR.mkdir(parents=True, exist_ok=True)
-    return [
-        path.relative_to(SCAN_DIR).as_posix()
-        for path in sorted(SCAN_DIR.rglob("*"))
-        if path.is_dir()
-    ]
+    ensure_icloud_directory("")
+    return list_icloud_directories()
+
+
+def list_icloud_directories():
+    output = run_rclone("lsf", icloud_remote_path(""), "--dirs-only", "--recursive")
+    directories = set()
+    for line in output.splitlines():
+        directory = line.strip().rstrip("/")
+        if directory:
+            safe = safe_relative_path(directory)
+            directories.add(safe.as_posix())
+    return sorted(directories)
 
 
 def parse_service(info, service_type, service_name):
@@ -421,6 +424,7 @@ def parse_scan_qr(text):
 
 
 def persist_pending_scan(scan_id, pages):
+    clear_pending_export(scan_id)
     directory = PENDING_SCAN_DIR / scan_id
     directory.mkdir(parents=True, exist_ok=True)
     for index, content in enumerate(pages, start=1):
@@ -434,16 +438,32 @@ def persist_pending_scan(scan_id, pages):
 
 
 def clear_pending_scan(scan_id):
+    directory = PENDING_SCAN_DIR / scan_id
+    if directory.exists():
+        shutil.rmtree(directory)
     pending_scans.pop(scan_id, None)
     manual_duplex_sessions.pop(scan_id, None)
     pending_exports.pop(scan_id, None)
-    shutil.rmtree(PENDING_SCAN_DIR / scan_id, ignore_errors=True)
+
+
+def clear_pending_export(scan_id):
+    pending_exports.pop(scan_id, None)
+    (PENDING_SCAN_DIR / scan_id / "export.json").unlink(missing_ok=True)
 
 
 def persist_manual_duplex_state(scan_id, state):
     directory = PENDING_SCAN_DIR / scan_id
     directory.mkdir(parents=True, exist_ok=True)
     target = directory / "duplex.json"
+    temporary = target.with_suffix(".tmp")
+    temporary.write_text(json.dumps(state), encoding="utf-8")
+    os.replace(temporary, target)
+
+
+def persist_pending_export(scan_id, state):
+    directory = PENDING_SCAN_DIR / scan_id
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / "export.json"
     temporary = target.with_suffix(".tmp")
     temporary.write_text(json.dumps(state), encoding="utf-8")
     os.replace(temporary, target)
@@ -470,6 +490,31 @@ def restore_pending_scans():
                         manual_duplex_sessions[directory.name] = state
                 except (OSError, json.JSONDecodeError):
                     app.logger.exception("Duplex-Status für %s ist nicht lesbar.", directory.name)
+            export_file = directory / "export.json"
+            if export_file.is_file():
+                try:
+                    state = json.loads(export_file.read_text(encoding="utf-8"))
+                    signature = state.get("signature") if isinstance(state, dict) else None
+                    names = state.get("names") if isinstance(state, dict) else None
+                    if (
+                        isinstance(signature, list)
+                        and len(signature) == 3
+                        and all(isinstance(item, str) for item in signature)
+                        and isinstance(names, list)
+                        and names
+                        and all(
+                            isinstance(name, str)
+                            and Path(name).name == name
+                            and name not in ("", ".", "..")
+                            for name in names
+                        )
+                    ):
+                        pending_exports[directory.name] = {
+                            "signature": tuple(signature),
+                            "names": names,
+                        }
+                except (OSError, json.JSONDecodeError):
+                    app.logger.exception("Export-Status für %s ist nicht lesbar.", directory.name)
 
 
 restore_pending_scans()
@@ -489,30 +534,38 @@ def pending_scan_record(pages, scan_id=None):
     return scan_id
 
 
-def reserve_output_path(folder, stem, extension):
-    target_dir = (SCAN_DIR / folder).resolve()
-    target_dir.mkdir(parents=True, exist_ok=True)
+def reserve_output_path(output_dir, stem, extension, existing_names):
     base = safe_filename(stem)
-    candidate = target_dir / f"{base}.{extension}"
+    candidate_name = f"{base}.{extension}"
     index = 2
-    while candidate.exists():
-        candidate = target_dir / f"{base}-{index}.{extension}"
+    while candidate_name.casefold() in existing_names:
+        candidate_name = f"{base}-{index}.{extension}"
         index += 1
-    return candidate
+    existing_names.add(candidate_name.casefold())
+    return output_dir / candidate_name
 
 
-def export_scan(pages, folder, filename, file_format):
-    folder_path = (
-        folder
-        if isinstance(folder, Path)
-        else safe_relative_path(folder) if folder else Path()
-    )
+def export_scan(pages, filename, file_format, output_dir, existing_names, reserved_names=None):
     if file_format not in ("pdf", "pdf-single", "jpg", "png"):
         raise ValueError("Bitte PDF, einzelne PDFs, JPG oder PNG auswählen.")
+    expected_files = 1 if file_format == "pdf" else len(pages)
+    if reserved_names is not None and len(reserved_names) != expected_files:
+        raise ValueError("Der gespeicherte Exportplan ist unvollständig.")
     stem = re.sub(r"\.(?:pdf|jpe?g|png)$", "", safe_filename(filename), flags=re.IGNORECASE)
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
     output_files = []
+
+    def next_output_path(stem, extension):
+        if reserved_names is None:
+            return reserve_output_path(output_dir, stem, extension, existing_names)
+        name = reserved_names[len(output_files)]
+        if Path(name).name != name or Path(name).suffix.lower() != f".{extension}":
+            raise ValueError("Der gespeicherte iCloud-Dateiname ist ungültig.")
+        return output_dir / name
+
     if file_format == "pdf":
-        target = reserve_output_path(folder_path, stem, "pdf")
+        target = next_output_path(stem, "pdf")
         try:
             with target.open("wb") as stream:
                 pdf = canvas.Canvas(stream)
@@ -530,7 +583,7 @@ def export_scan(pages, folder, filename, file_format):
         output_files.append(target)
     elif file_format == "pdf-single":
         for index, content in enumerate(pages, start=1):
-            target = reserve_output_path(folder_path, f"{stem}-{index:03d}", "pdf")
+            target = next_output_path(f"{stem}-{index:03d}", "pdf")
             try:
                 with target.open("wb") as stream:
                     pdf = canvas.Canvas(stream)
@@ -548,7 +601,7 @@ def export_scan(pages, folder, filename, file_format):
     else:
         for index, content in enumerate(pages, start=1):
             page_stem = stem if len(pages) == 1 else f"{stem}-{index:03d}"
-            target = reserve_output_path(folder_path, page_stem, file_format)
+            target = next_output_path(page_stem, file_format)
             with Image.open(io.BytesIO(content)) as image:
                 if file_format == "jpg":
                     image.convert("RGB").save(target, "JPEG", quality=94)
@@ -621,6 +674,39 @@ def icloud_is_configured():
     except OSError:
         app.logger.exception("Die iCloud-Konfiguration kann nicht gelesen werden.")
         return False
+
+
+def icloud_remote_path(folder=""):
+    if folder:
+        relative = safe_relative_path(folder).as_posix()
+        return f"icloud:Scan Server/{relative}"
+    return "icloud:Scan Server"
+
+
+def run_rclone(*arguments, timeout=120):
+    if not icloud_is_configured():
+        raise RuntimeError("Verbinde iCloud Drive, bevor du Ordner oder Scans verwaltest.")
+    result = subprocess.run(
+        [RCLONE_BINARY, *arguments, "--config", str(RCLONE_CONFIG_FILE)],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "").strip()[-300:]
+        raise RuntimeError(f"iCloud Drive ist nicht erreichbar: {detail or 'rclone fehlgeschlagen'}")
+    return result.stdout
+
+
+def ensure_icloud_directory(folder):
+    subprocess_args = ["mkdir", icloud_remote_path(folder)]
+    run_rclone(*subprocess_args)
+
+
+def list_icloud_files(folder):
+    output = run_rclone("lsf", icloud_remote_path(folder), "--files-only")
+    return {line.strip().casefold() for line in output.splitlines() if line.strip()}
 
 
 def ensure_rclone_rc():
@@ -729,27 +815,16 @@ def upload_to_icloud(filepath, folder):
         raise RuntimeError("iCloud Drive ist noch nicht verbunden.")
     remote_folder = "/".join(part for part in ("Scan Server", folder) if part)
     remote_path = f"icloud:{remote_folder}/{filepath.name}"
-    result = subprocess.run(
-        [
-            RCLONE_BINARY,
-            "copyto",
-            str(filepath),
-            remote_path,
-            "--config",
-            str(RCLONE_CONFIG_FILE),
-            "--retries",
-            "2",
-            "--low-level-retries",
-            "3",
-        ],
-        capture_output=True,
-        text=True,
+    run_rclone(
+        "copyto",
+        str(filepath),
+        remote_path,
+        "--retries",
+        "2",
+        "--low-level-retries",
+        "3",
         timeout=30 * 60,
-        check=False,
     )
-    if result.returncode != 0:
-        detail = (result.stderr or result.stdout or "").strip()[-300:]
-        raise RuntimeError(f"iCloud-Upload fehlgeschlagen: {detail or 'unbekannter Fehler'}")
     return remote_path
 
 
@@ -757,23 +832,35 @@ def save_scan_to_icloud(scan_id, pages, folder, filename, file_format):
     if not icloud_is_configured():
         raise RuntimeError("iCloud Drive muss verbunden sein, bevor Scans gespeichert werden.")
     folder_path = safe_relative_path(str(folder))
+    folder_name = folder_path.as_posix()
+    ensure_icloud_directory(folder_name)
     signature = (
-        folder_path.as_posix(),
+        folder_name,
         safe_filename(filename),
         file_format,
     )
-    pending = pending_exports.get(scan_id)
-    if pending and pending["signature"] == signature:
-        files = pending["files"]
-    else:
-        files = export_scan(pages, folder_path, filename, file_format)
-        pending_exports[scan_id] = {"signature": signature, "files": files}
-    uploaded = [
-        upload_to_icloud(path, folder_path.as_posix())
-        for path in files
-    ]
+    export_state = pending_exports.get(scan_id)
+    if export_state and export_state["signature"] != signature:
+        export_state = None
+    with tempfile.TemporaryDirectory(prefix="scanserver-export-") as temporary:
+        files = export_scan(
+            pages,
+            filename,
+            file_format,
+            temporary,
+            list_icloud_files(folder_name) if export_state is None else set(),
+            export_state["names"] if export_state else None,
+        )
+        if export_state is None:
+            export_state = {"signature": signature, "names": [path.name for path in files]}
+            pending_exports[scan_id] = export_state
+            persist_pending_export(scan_id, {
+                "signature": list(signature),
+                "names": export_state["names"],
+            })
+        uploaded = [upload_to_icloud(path, folder_name) for path in files]
     return {
-        "saved": [path.relative_to(SCAN_DIR).as_posix() for path in files],
+        "saved": [f"{folder_name}/{path.name}" for path in files],
         "icloud": uploaded,
     }
 
@@ -817,7 +904,7 @@ def directories_page():
         active_page="directories",
         base_path=ingress_base_path(),
         page_title="Ordner",
-        page_description="Lege die Ziele für deine Scan-Dateien an.",
+        page_description="Lege Scan-Ordner direkt in iCloud Drive an.",
     )
 
 
@@ -848,7 +935,6 @@ def api_status():
     return jsonify({
         "icloud_configured": icloud_is_configured(),
         "scanner_count": len(discovered_scanners),
-        "directories": list_directories(),
     })
 
 
@@ -1249,7 +1335,13 @@ def api_save_scan(scan_id):
 
 @app.get("/api/directories")
 def api_directories():
-    return jsonify({"directories": list_directories()})
+    if not icloud_is_configured():
+        return jsonify({"error": "Verbinde iCloud Drive, um iCloud-Ordner anzuzeigen."}), 409
+    try:
+        return jsonify({"directories": list_directories()})
+    except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        app.logger.exception("iCloud-Ordner konnten nicht geladen werden.")
+        return jsonify({"error": str(exc)}), 502
 
 
 @app.post("/api/directories")
@@ -1259,10 +1351,17 @@ def api_create_directory():
         return jsonify({"error": "Ungültige Ordner-Anfrage."}), 400
     try:
         relative = safe_relative_path(str(payload.get("path") or ""))
-        (SCAN_DIR / relative).mkdir(parents=True, exist_ok=True)
-    except (ValueError, OSError) as exc:
+    except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
-    return jsonify({"directory": relative.as_posix(), "directories": list_directories()}), 201
+    if not icloud_is_configured():
+        return jsonify({"error": "Verbinde iCloud Drive, bevor du dort Ordner anlegst."}), 409
+    try:
+        ensure_icloud_directory(relative.as_posix())
+        directories = list_directories()
+    except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        app.logger.exception("Der iCloud-Ordner konnte nicht angelegt werden.")
+        return jsonify({"error": str(exc)}), 502
+    return jsonify({"directory": relative.as_posix(), "directories": directories}), 201
 
 
 @app.get("/api/routes")

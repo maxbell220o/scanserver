@@ -26,8 +26,15 @@ und die Ablage in iCloud Drive. Ein MCP-Server ist noch nicht enthalten.
 - Duplex wird automatisch unterstützt, wenn der Scanner beidseitigen ADF-Scan
   meldet. Alternativ kann der Papierstapel zwischen Vorder- und Rückseitenscan
   manuell gewendet werden.
-- Erfolgreich exportierte Dateien werden zusätzlich lokal unter
-  `/media/scanserver` als Spiegelkopie aufbewahrt.
+- Fertige Scans werden ausschließlich in iCloud Drive abgelegt; es gibt keine
+  dauerhafte lokale Kopie. Noch nicht gespeicherte Entwürfe werden bis zum
+  Upload oder Löschen vorübergehend unter `/data/pending_scans` behalten.
+  Exportdateien liegen nur während des Uploads in einem temporären Verzeichnis
+  und werden danach automatisch entfernt.
+- Bereits vorhandene lokale Kopien aus älteren Versionen unter
+  `/media/scanserver` werden beim Upgrade nicht automatisch gelöscht.
+- Die Seite **Ordner** zeigt und erstellt Verzeichnisse direkt im iCloud-Ordner
+  `Scan Server`.
 
 ## Selbstbeschreibende QR-Codes
 

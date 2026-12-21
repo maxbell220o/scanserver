@@ -15,15 +15,33 @@ class ScanServerTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         root = Path(self.temp.name)
         self.data = root / "data"
-        self.scans = root / "scans"
         self.data.mkdir()
-        self.scans.mkdir()
+        self.cloud_files = {}
+        self.upload_paths = []
+
+        def upload(filepath, folder):
+            filepath = Path(filepath)
+            self.upload_paths.append(filepath)
+            self.cloud_files[f"{folder}/{filepath.name}"] = filepath.read_bytes()
+            return f"icloud:Scan Server/{folder}/{filepath.name}"
+
+        def listed_files(folder):
+            prefix = f"{folder}/"
+            return {
+                filename[len(prefix):].casefold()
+                for filename in self.cloud_files
+                if filename.startswith(prefix)
+            }
+
         self.patches = [
             patch.object(app, "DATA_DIR", self.data),
-            patch.object(app, "SCAN_DIR", self.scans),
             patch.object(app, "SETTINGS_FILE", self.data / "settings.json"),
             patch.object(app, "RCLONE_CONFIG_FILE", self.data / "rclone.conf"),
             patch.object(app, "PENDING_SCAN_DIR", self.data / "pending_scans"),
+            patch.object(app, "ensure_icloud_directory"),
+            patch.object(app, "list_icloud_directories", return_value=[]),
+            patch.object(app, "list_icloud_files", side_effect=listed_files),
+            patch.object(app, "upload_to_icloud", side_effect=upload),
         ]
         for item in self.patches:
             item.start()
@@ -60,10 +78,12 @@ class ScanServerTests(unittest.TestCase):
         self.assertIn(b'href="/directories"', response.data)
         self.assertIn(b'href="/routes"', response.data)
         self.assertIn(b'href="/icloud"', response.data)
+        self.assertIn(b'class="panel scan-panel"', response.data)
+        self.assertIn(b"Speicherung nur in iCloud", response.data)
 
     def test_features_render_as_separate_pages(self):
         pages = (
-            ("/directories", b"Ordner\xc3\xbcbersicht"),
+            ("/directories", b"Vorhandene Ordner"),
             ("/routes", b"Selbstbeschreibender QR-Code"),
             ("/icloud", b"iCloud Drive verbinden"),
         )
@@ -81,15 +101,19 @@ class ScanServerTests(unittest.TestCase):
                 environ_base=self.environ,
             )
             self.assertEqual(response.status_code, 400)
-        self.assertFalse((self.scans.parent / "outside").exists())
 
     def test_creates_directory_and_legacy_qr_route_without_qr_image_endpoint(self):
-        directory = self.client.post(
-            "/api/directories",
-            json={"path": "Rechnungen/2026"},
-            environ_base=self.environ,
-        )
+        with patch.object(app, "icloud_is_configured", return_value=True), patch.object(
+            app, "ensure_icloud_directory"
+        ) as ensure_directory:
+            directory = self.client.post(
+                "/api/directories",
+                json={"path": "Rechnungen/2026"},
+                environ_base=self.environ,
+            )
         self.assertEqual(directory.status_code, 201)
+        self.assertEqual(directory.get_json()["directory"], "Rechnungen/2026")
+        ensure_directory.assert_any_call("Rechnungen/2026")
         route = self.client.post(
             "/api/routes",
             json={
@@ -120,20 +144,17 @@ class ScanServerTests(unittest.TestCase):
     def test_manual_save_exports_multipage_pdf(self):
         pages = [self.make_page("red"), self.make_page("blue")]
         scan_id = app.pending_scan_record(pages)
-        app.safe_relative_path("Eingang").mkdir(parents=True, exist_ok=True)
-        with patch.object(app, "icloud_is_configured", return_value=True), patch.object(
-            app, "upload_to_icloud", return_value="icloud:Scan Server/Eingang/Stapel.pdf"
-        ):
+        with patch.object(app, "icloud_is_configured", return_value=True):
             response = self.client.post(
                 f"/api/scans/{scan_id}/save",
                 json={"folder": "Eingang", "filename": "Stapel", "format": "pdf"},
                 environ_base=self.environ,
             )
         self.assertEqual(response.status_code, 200)
-        saved = self.scans / response.get_json()["saved"][0]
-        self.assertTrue(saved.is_file())
-        self.assertEqual(saved.read_bytes()[:4], b"%PDF")
+        self.assertEqual(response.get_json()["saved"], ["Eingang/Stapel.pdf"])
+        self.assertTrue(self.cloud_files["Eingang/Stapel.pdf"].startswith(b"%PDF"))
         self.assertNotIn(scan_id, app.pending_scans)
+        self.assertFalse((self.data / "pending_scans" / scan_id).exists())
 
     def test_manual_save_requires_icloud_and_preserves_scan(self):
         scan_id = app.pending_scan_record([self.make_page("red")])
@@ -145,19 +166,43 @@ class ScanServerTests(unittest.TestCase):
         self.assertEqual(response.status_code, 409)
         self.assertIn(scan_id, app.pending_scans)
 
-    def test_failed_icloud_upload_keeps_scan_and_reuses_export_on_retry(self):
-        scan_id = app.pending_scan_record([self.make_page("red")])
+    def test_directory_list_requires_icloud_connection(self):
+        response = self.client.get("/api/directories", environ_base=self.environ)
+        self.assertEqual(response.status_code, 409)
+
+    def test_directory_list_reads_icloud_directories(self):
+        with patch.object(app, "icloud_is_configured", return_value=True), patch.object(
+            app, "list_icloud_directories", return_value=["Rechnungen", "Rechnungen/2026"]
+        ), patch.object(app, "ensure_icloud_directory") as ensure_directory:
+            response = self.client.get("/api/directories", environ_base=self.environ)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.get_json()["directories"],
+            ["Rechnungen", "Rechnungen/2026"],
+        )
+        ensure_directory.assert_called_once_with("")
+
+    def test_failed_icloud_upload_keeps_scan_and_cleans_temporary_export(self):
+        scan_id = app.pending_scan_record([self.make_page("red"), self.make_page("blue")])
+
+        upload_attempts = []
+
+        def fail_once_then_upload(filepath, folder):
+            filepath = Path(filepath)
+            upload_attempts.append(filepath)
+            if len(upload_attempts) == 2:
+                raise RuntimeError("temporary upload failure")
+            self.cloud_files[f"{folder}/{filepath.name}"] = filepath.read_bytes()
+            return f"icloud:Scan Server/{folder}/{filepath.name}"
+
         with patch.object(app, "icloud_is_configured", return_value=True), patch.object(
             app, "upload_to_icloud",
-            side_effect=[
-                RuntimeError("temporary upload failure"),
-                "icloud:Scan Server/Eingang/Retry.pdf",
-            ],
+            side_effect=fail_once_then_upload,
         ), patch.object(app, "export_scan", wraps=app.export_scan) as export:
             request_data = {
                 "folder": "Eingang",
                 "filename": "Retry",
-                "format": "pdf",
+                "format": "pdf-single",
             }
             failed = self.client.post(
                 f"/api/scans/{scan_id}/save",
@@ -172,16 +217,31 @@ class ScanServerTests(unittest.TestCase):
                 environ_base=self.environ,
             )
         self.assertEqual(retried.status_code, 200)
-        self.assertEqual(export.call_count, 1)
+        self.assertEqual(export.call_count, 2)
+        self.assertEqual(len(upload_attempts), 4)
+        self.assertTrue(all(not path.exists() for path in upload_attempts))
+        self.assertEqual(
+            set(self.cloud_files),
+            {"Eingang/Retry-001.pdf", "Eingang/Retry-002.pdf"},
+        )
         self.assertNotIn(scan_id, app.pending_scans)
+
+    def test_export_chooses_nonconflicting_name_from_icloud(self):
+        scan_id = app.pending_scan_record([self.make_page("red")])
+        self.cloud_files["Eingang/Scan.pdf"] = b"existing cloud document"
+        with patch.object(app, "icloud_is_configured", return_value=True):
+            response = self.client.post(
+                f"/api/scans/{scan_id}/save",
+                json={"folder": "Eingang", "filename": "Scan", "format": "pdf"},
+                environ_base=self.environ,
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["saved"], ["Eingang/Scan-2.pdf"])
+        self.assertTrue(self.cloud_files["Eingang/Scan-2.pdf"].startswith(b"%PDF"))
 
     def test_single_page_pdf_export_creates_one_pdf_per_page(self):
         scan_id = app.pending_scan_record([self.make_page("red"), self.make_page("blue")])
-        with patch.object(app, "icloud_is_configured", return_value=True), patch.object(
-            app,
-            "upload_to_icloud",
-            side_effect=lambda path, folder: f"icloud:Scan Server/{folder}/{path.name}",
-        ):
+        with patch.object(app, "icloud_is_configured", return_value=True):
             response = self.client.post(
                 f"/api/scans/{scan_id}/save",
                 json={"folder": "Eingang", "filename": "Seite", "format": "pdf-single"},
@@ -190,7 +250,7 @@ class ScanServerTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         saved = response.get_json()["saved"]
         self.assertEqual(saved, ["Eingang/Seite-001.pdf", "Eingang/Seite-002.pdf"])
-        self.assertTrue(all((self.scans / item).read_bytes().startswith(b"%PDF") for item in saved))
+        self.assertTrue(all(self.cloud_files[item].startswith(b"%PDF") for item in saved))
 
     def test_pending_scan_can_be_listed_and_cleared(self):
         scan_id = app.pending_scan_record([self.make_page("red")])
@@ -360,20 +420,14 @@ class ScanServerTests(unittest.TestCase):
         })
         with patch.object(app, "icloud_is_configured", return_value=True), patch.object(
             app, "perform_scan", return_value=[self.make_page("red")]
-        ), patch.object(app, "decode_qr", return_value=qr_payload), patch.object(
-            app,
-            "upload_to_icloud",
-            side_effect=lambda path, folder: f"icloud:Scan Server/{folder}/{path.name}",
-        ):
+        ), patch.object(app, "decode_qr", return_value=qr_payload):
             response = self.client.post(
                 "/api/scan",
                 json={"scanner_id": scanner["id"], "mode": "auto"},
                 environ_base=self.environ,
             )
         self.assertEqual(response.status_code, 201)
-        saved = self.scans / "Invoices" / "Invoice.pdf"
-        self.assertTrue(saved.is_file())
-        self.assertEqual(saved.read_bytes()[:4], b"%PDF")
+        self.assertTrue(self.cloud_files["Invoices/Invoice.pdf"].startswith(b"%PDF"))
         self.assertEqual(response.get_json()["qr_code"], qr_payload)
 
     def test_qr_payload_rejects_unknown_version_and_unsafe_folder(self):
@@ -393,14 +447,25 @@ class ScanServerTests(unittest.TestCase):
         state = {"front_start": 0, "front_count": 1, "mode": "auto"}
         app.manual_duplex_sessions[scan_id] = state
         app.persist_manual_duplex_state(scan_id, state)
+        export_state = {
+            "signature": ("Invoices", "Invoice", "pdf"),
+            "names": ["Invoice.pdf"],
+        }
+        app.pending_exports[scan_id] = export_state
+        app.persist_pending_export(scan_id, {
+            "signature": list(export_state["signature"]),
+            "names": export_state["names"],
+        })
         app.pending_scans.clear()
         app.manual_duplex_sessions.clear()
+        app.pending_exports.clear()
         app.restore_pending_scans()
         self.assertEqual(app.pending_scans[scan_id], [self.make_page("red")])
         self.assertEqual(app.manual_duplex_sessions[scan_id], state)
         session = self.client.get("/api/scans", environ_base=self.environ).get_json()["sessions"][0]
         self.assertTrue(session["duplex_pending"])
         self.assertEqual(session["mode"], "auto")
+        self.assertEqual(app.pending_exports[scan_id], export_state)
 
     def test_i_cloud_setup_does_not_accept_empty_credentials(self):
         response = self.client.post(

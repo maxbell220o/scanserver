@@ -27,6 +27,7 @@ async function requestJson(path, options = {}) {
   if (!response.ok) {
     const error = new Error(result.error || `HTTP ${response.status}`);
     error.payload = result;
+    error.status = response.status;
     throw error;
   }
   return result;
@@ -40,9 +41,15 @@ async function refreshStatus() {
 }
 
 async function refreshFolderSelect(selectId) {
-  const {directories} = await requestJson('directories');
   const select = $(selectId);
   const current = select.value;
+  let directories;
+  try {
+    ({directories} = await requestJson('directories'));
+  } catch (error) {
+    if (error.status !== 409) throw error;
+    directories = [];
+  }
   const folders = directories.length ? directories : ['Eingang'];
   select.replaceChildren(...folders.map((folder) => {
     const option = document.createElement('option');

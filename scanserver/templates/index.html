@@ -22,37 +22,42 @@
   <p id="scanner-manual-status" class="status-message" role="status"></p>
 </section>
 
-<section class="panel">
+<section class="panel scan-panel">
   <div class="section-title">
     <div><p class="eyebrow">02 · SCAN-AUFTRAG</p><h2>Dokument scannen</h2></div>
+    <span class="icloud-target"><span class="icloud-dot"></span>Speicherung nur in iCloud</span>
   </div>
-  <div class="form-grid">
-    <label>Modus
+  <p class="scan-intro">Wähle Scanner und Einstellungen. Unfertige Seiten bleiben vorübergehend als Entwurf erhalten; fertige Dateien landen ausschließlich in iCloud Drive.</p>
+  <div class="form-grid scan-settings">
+    <label class="scan-field">Ablage
       <select id="scan-mode"><option value="manual">Manuell speichern</option><option value="auto">Automatisch per QR-Code</option></select>
     </label>
-    <label>Einzug
+    <label class="scan-field">Papierzufuhr
       <select id="scan-source"><option value="Platen">Flachbett</option><option value="Feeder">ADF / Dokumenteneinzug</option></select>
     </label>
-    <label>Beidseitig
+    <label class="scan-field">Seiten
       <select id="duplex-mode"><option value="simplex">Einseitig</option><option value="adf">Automatisch (ADF Duplex)</option><option value="manual">Manuell (Stapel wenden)</option></select>
     </label>
-    <label>Auflösung
+    <label class="scan-field">Auflösung
       <select id="scan-dpi"><option value="150">150 dpi</option><option value="200">200 dpi</option><option value="300" selected>300 dpi</option><option value="600">600 dpi</option></select>
     </label>
-    <label>Farbe
+    <label class="scan-field">Farbmodus
       <select id="scan-color"><option value="RGB24">Farbe</option><option value="Grayscale8">Graustufen</option><option value="BlackAndWhite1">Schwarz-Weiß</option></select>
     </label>
   </div>
   <label id="pending-scan-picker-wrap" class="pending-scan-picker" hidden>Offener Scan-Stapel
     <select id="pending-scan-picker"></select>
   </label>
-  <button id="scan-button" class="button primary" type="button" disabled>Jetzt scannen</button>
+  <div class="scan-action">
+    <button id="scan-button" class="button primary scan-cta" type="button" disabled>Jetzt scannen</button>
+    <span class="scan-action-hint">Mehrseitige Stapel können nach dem Scan geprüft und bearbeitet werden.</span>
+  </div>
   <p id="scan-status" class="status-message" role="status"></p>
   <div id="scan-preview" class="scan-preview" hidden></div>
   <div id="crop-review" class="crop-review" hidden></div>
   <div id="manual-save" class="manual-save" hidden>
     <label>Dateiname <input id="scan-filename" type="text" value="Scan"></label>
-    <label>Ordner <select id="scan-folder"></select></label>
+    <label>iCloud-Ordner <select id="scan-folder"></select></label>
     <label>Dateiformat
       <select id="scan-format"><option value="pdf">PDF (mehrseitig)</option><option value="pdf-single">Einzel-PDF je Seite</option><option value="jpg">JPG (ein Bild je Seite)</option><option value="png">PNG (ein Bild je Seite)</option></select>
     </label>

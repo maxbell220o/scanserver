@@ -21,7 +21,9 @@ ausdrücklich nicht Teil der aktuellen Aufgabe.
   `/data/pending_scans` persistiert.
 - `/api/scans/<id>/save` exportiert und lädt den Scan nach iCloud Drive. Ein
   iCloud-Upload ist Pflicht; bei Fehlern bleibt der Stapel zum erneuten Versuch
-  erhalten.
+  erhalten. Exportdateien existieren nur temporär während des Uploads.
+- `/api/directories` liest und erstellt Verzeichnisse in iCloud Drive unter
+  `Scan Server`; es gibt keine lokale Ablage fertiger Scans.
 - QR-Inhalt ist selbstbeschreibendes JSON, z. B.
   `{"app":"scanserver","version":1,"folder":"Rechnungen/2026","filename":"Rechnung","format":"pdf"}`.
   Der Server dekodiert und validiert es, erstellt aber keine QR-Grafiken.
@@ -33,9 +35,8 @@ ausdrücklich nicht Teil der aktuellen Aufgabe.
 ## Daten und Sicherheit
 
 - `DATA_DIR` (Home Assistant: `/data`) enthält Einstellungen, Rclone-Konfig
-  und persistierte, noch nicht gespeicherte Scan-Stapel.
-- `SCAN_DIR` (Home Assistant: `/media/scanserver`) enthält lokale Spiegelkopien
-  abgeschlossener Scans.
+  und persistierte, noch nicht gespeicherte Scan-Entwürfe. Diese Entwürfe
+  werden nach erfolgreichem Upload oder explizitem Leeren gelöscht.
 - API-Anfragen akzeptiert die App nur vom Supervisor-Ingress (`172.30.32.2`;
   über `SUPERVISOR_IP` überschreibbar).
 - Ordnerpfade müssen relativ bleiben; Pfadsegmente `..` sind ungültig.
