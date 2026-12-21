@@ -15,6 +15,8 @@ in iCloud Drive kopiert. Ein MCP-Server ist noch nicht enthalten.
 
 ## Nutzung
 
+- Die Navigation öffnet getrennte Seiten für **Scannen**, **Ordner**,
+  **QR-Ablage** und **iCloud Drive**.
 - **Scanner suchen** findet Scanner im lokalen Netz über mDNS-Dienste
   `_uscan._tcp` und `_uscans._tcp`. Der Scanner muss Mopria/eSCL unterstützen.
   Die App nutzt Host-Netzwerkzugriff für mDNS. Falls Router oder VLANs
@@ -49,7 +51,12 @@ scanserver/
   config.yaml            Home-Assistant-App-Metadaten
   Dockerfile             Python-App und Rclone
   requirements.txt
-  templates/index.html
+  templates/
+    base.html            gemeinsame Navigation und Seitenlayout
+    index.html           Scannen
+    directories.html     Ordnerverwaltung
+    routes.html          QR-Ablageregeln
+    icloud.html          iCloud-Verbindung
   static/app.js
   static/styles.css
 ```

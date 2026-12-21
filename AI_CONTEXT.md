@@ -9,6 +9,7 @@ Referenz für das eSCL-Protokoll, nicht eine Build-Abhängigkeit.
 
 ## Hauptabläufe
 
+- UI-Seiten: `/` (Scanner und Scannen), `/directories`, `/routes`, `/icloud`.
 - `POST /api/scanners/discover`: mDNS-Suche nach `_uscan._tcp` und
   `_uscans._tcp`; gefundene Scanner werden nur im Arbeitsspeicher gehalten.
 - `POST /api/scan`: eSCL-Auftrag und Seitenabruf. Im manuellen Modus kommen

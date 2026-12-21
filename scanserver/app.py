@@ -548,7 +548,46 @@ def upload_to_icloud(filepath, folder):
 
 @app.get("/")
 def index():
-    return render_template("index.html", base_path=ingress_base_path())
+    return render_template(
+        "index.html",
+        active_page="scan",
+        base_path=ingress_base_path(),
+        page_title="Scannen",
+        page_description="Scanner auswählen und Dokumente manuell oder per QR-Code ablegen.",
+    )
+
+
+@app.get("/directories")
+def directories_page():
+    return render_template(
+        "directories.html",
+        active_page="directories",
+        base_path=ingress_base_path(),
+        page_title="Ordner",
+        page_description="Lege die Ziele für deine Scan-Dateien an.",
+    )
+
+
+@app.get("/routes")
+def routes_page():
+    return render_template(
+        "routes.html",
+        active_page="routes",
+        base_path=ingress_base_path(),
+        page_title="QR-Ablage",
+        page_description="Ordne QR-Codes automatisch Ordnern und Dateiformaten zu.",
+    )
+
+
+@app.get("/icloud")
+def icloud_page():
+    return render_template(
+        "icloud.html",
+        active_page="icloud",
+        base_path=ingress_base_path(),
+        page_title="iCloud Drive",
+        page_description="Verbinde iCloud, um fertige Scans zusätzlich dort abzulegen.",
+    )
 
 
 @app.get("/api/status")

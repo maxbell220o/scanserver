@@ -44,7 +44,22 @@ class ScanServerTests(unittest.TestCase):
     def test_index_renders_app(self):
         response = self.client.get("/", environ_base=self.environ)
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Dokumente, gut abgelegt.", response.data)
+        self.assertIn(b"Scanner ausw\xc3\xa4hlen", response.data)
+        self.assertIn(b'href="/directories"', response.data)
+        self.assertIn(b'href="/routes"', response.data)
+        self.assertIn(b'href="/icloud"', response.data)
+
+    def test_features_render_as_separate_pages(self):
+        pages = (
+            ("/directories", b"Ordner\xc3\xbcbersicht"),
+            ("/routes", b"QR-Code-Regel anlegen"),
+            ("/icloud", b"iCloud Drive verbinden"),
+        )
+        for path, heading in pages:
+            with self.subTest(path=path):
+                response = self.client.get(path, environ_base=self.environ)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn(heading, response.data)
 
     def test_rejects_directory_traversal(self):
         for path in ("../outside", "/outside", "C:\\outside"):

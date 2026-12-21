@@ -1,119 +1,56 @@
-<!DOCTYPE html>
-<html lang="de" data-base-path="{{ base_path }}">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#111827">
-  <title>Scan Server · Home Assistant</title>
-  <link rel="stylesheet" href="{{ base_path }}/static/styles.css?v=0.1.2">
-</head>
-<body>
-  <div class="shell">
-    <header class="topbar">
-      <div>
-        <p class="eyebrow">HOME ASSISTANT · SCAN SERVER</p>
-        <h1>Dokumente, gut abgelegt.</h1>
-        <p class="subtitle">Netzwerk-Scanner finden und Scans manuell oder per QR-Code speichern.</p>
-      </div>
-      <span id="connection-status" class="status-pill">Verbinde …</span>
-    </header>
-
-    <main>
-      <section class="panel">
-        <div class="section-title">
-          <div><p class="eyebrow">01 · GERÄTE</p><h2>Scanner</h2></div>
-          <button id="discover-button" class="button secondary" type="button">Scanner suchen</button>
-        </div>
-        <div id="scanner-list" class="scanner-list"><p class="muted">Noch keine Scanner gefunden.</p></div>
-        <p id="scanner-hint" class="help">Scanner müssen Mopria/eSCL unterstützen und im selben Netzwerk erreichbar sein.</p>
-        <form id="manual-scanner-form" class="manual-scanner">
-          <label>Scanner-IP
-            <input id="scanner-ip" type="text" inputmode="decimal" placeholder="z. B. 192.168.1.50" required>
-          </label>
-          <label>Port (optional)
-            <input id="scanner-port" type="number" min="1" max="65535" placeholder="Automatisch">
-          </label>
-          <label>eSCL-Pfad
-            <input id="scanner-root" type="text" value="eSCL" required>
-          </label>
-          <button class="button secondary" type="submit">IP verbinden</button>
-        </form>
-        <p id="scanner-manual-status" class="status-message" role="status"></p>
-      </section>
-
-      <section class="panel">
-        <div class="section-title">
-          <div><p class="eyebrow">02 · SCANNEN</p><h2>Scan starten</h2></div>
-        </div>
-        <div class="form-grid">
-          <label>Modus
-            <select id="scan-mode"><option value="manual">Manuell speichern</option><option value="auto">Automatisch per QR-Code</option></select>
-          </label>
-          <label>Einzug
-            <select id="scan-source"><option value="Platen">Flachbett</option><option value="Feeder">ADF / Dokumenteneinzug</option></select>
-          </label>
-          <label>Auflösung
-            <select id="scan-dpi"><option value="150">150 dpi</option><option value="200">200 dpi</option><option value="300" selected>300 dpi</option><option value="600">600 dpi</option></select>
-          </label>
-          <label>Farbe
-            <select id="scan-color"><option value="RGB24">Farbe</option><option value="Grayscale8">Graustufen</option><option value="BlackAndWhite1">Schwarz-Weiß</option></select>
-          </label>
-        </div>
-        <button id="scan-button" class="button primary" type="button" disabled>Jetzt scannen</button>
-        <p id="scan-status" class="status-message" role="status"></p>
-        <div id="scan-preview" class="scan-preview" hidden></div>
-        <div id="manual-save" class="manual-save" hidden>
-          <label>Dateiname <input id="scan-filename" type="text" value="Scan"></label>
-          <label>Ordner <select id="scan-folder"></select></label>
-          <label>Dateiformat <select id="scan-format"><option value="pdf">PDF (mehrseitig)</option><option value="jpg">JPG (ein Bild je Seite)</option><option value="png">PNG (ein Bild je Seite)</option></select></label>
-          <label class="check"><input id="scan-icloud" type="checkbox"> Zusätzlich in iCloud Drive speichern</label>
-          <button id="save-button" class="button primary" type="button">Scan speichern</button>
-        </div>
-      </section>
-
-      <section class="panel">
-        <div class="section-title">
-          <div><p class="eyebrow">03 · ABLAGE</p><h2>Ordner & QR-Regeln</h2></div>
-        </div>
-        <div class="two-columns">
-          <form id="directory-form" class="stack">
-            <h3>Ordner anlegen</h3>
-            <label>Neuer Ordner <input id="directory-path" type="text" placeholder="z. B. Rechnungen/2026" required></label>
-            <button class="button secondary" type="submit">Ordner erstellen</button>
-          </form>
-          <form id="route-form" class="stack">
-            <h3>QR-Code zuordnen</h3>
-            <label>QR-Code-Inhalt <input id="route-code" type="text" placeholder="Text, der im QR-Code steht" required></label>
-            <label>Zielordner <select id="route-folder"></select></label>
-            <label>Dateiname <input id="route-filename" type="text" value="Scan"></label>
-            <label>Format <select id="route-format"><option value="pdf">PDF</option><option value="jpg">JPG je Seite</option><option value="png">PNG je Seite</option></select></label>
-            <label class="check"><input id="route-icloud" type="checkbox"> Auch nach iCloud Drive kopieren</label>
-            <button class="button secondary" type="submit">QR-Regel hinzufügen</button>
-          </form>
-        </div>
-        <div id="route-list" class="route-list"><p class="muted">Noch keine QR-Regeln angelegt.</p></div>
-      </section>
-
-      <section class="panel">
-        <div class="section-title">
-          <div><p class="eyebrow">04 · CLOUD</p><h2>iCloud Drive</h2></div>
-          <span id="icloud-status" class="muted">Nicht verbunden</span>
-        </div>
-        <p class="help">Scans werden unter „Scan Server“ in iCloud Drive abgelegt. Apple-Anmeldung und Bestätigung laufen direkt über den Server; Zugangsdaten nicht teilen. Rclones gespeichertes Passwort ist nur obfuskiert, nicht verschlüsselt.</p>
-        <form id="icloud-form" class="form-grid">
-          <label>Apple-ID <input id="apple-id" type="email" autocomplete="username" required></label>
-          <label>Apple-Passwort <input id="apple-password" type="password" autocomplete="current-password" required></label>
-          <button class="button secondary" type="submit">iCloud verbinden</button>
-        </form>
-        <form id="icloud-verify-form" class="form-grid" hidden>
-          <label>Apple-Bestätigungscode <input id="apple-code" inputmode="numeric" autocomplete="one-time-code" required></label>
-          <button class="button primary" type="submit">Code bestätigen</button>
-        </form>
-      </section>
-      <p id="app-message" class="app-message" role="status"></p>
-    </main>
-    <footer>Scan-Dateien: <code>/media/scanserver</code> · iCloud Drive: <code>Scan Server</code></footer>
+{% extends "base.html" %}
+{% block content %}
+<section class="panel">
+  <div class="section-title">
+    <div><p class="eyebrow">01 · GERÄTE</p><h2>Scanner auswählen</h2></div>
+    <button id="discover-button" class="button secondary" type="button">Im Netzwerk suchen</button>
   </div>
-  <script src="{{ base_path }}/static/app.js?v=0.1.2" defer></script>
-</body>
-</html>
+  <div id="scanner-list" class="scanner-list"><p class="muted">Noch keine Scanner gefunden.</p></div>
+  <p class="help">Scanner müssen Mopria/eSCL unterstützen. Wird ein Gerät nicht automatisch gefunden, verbinde es über seine private IP.</p>
+  <form id="manual-scanner-form" class="manual-scanner">
+    <label>Scanner-IP
+      <input id="scanner-ip" type="text" inputmode="decimal" placeholder="z. B. 192.168.1.50" required>
+    </label>
+    <label>Port (optional)
+      <input id="scanner-port" type="number" min="1" max="65535" placeholder="Automatisch">
+    </label>
+    <label>eSCL-Pfad
+      <input id="scanner-root" type="text" value="eSCL" required>
+    </label>
+    <button class="button secondary" type="submit">IP verbinden</button>
+  </form>
+  <p id="scanner-manual-status" class="status-message" role="status"></p>
+</section>
+
+<section class="panel">
+  <div class="section-title">
+    <div><p class="eyebrow">02 · SCAN-AUFTRAG</p><h2>Dokument scannen</h2></div>
+  </div>
+  <div class="form-grid">
+    <label>Modus
+      <select id="scan-mode"><option value="manual">Manuell speichern</option><option value="auto">Automatisch per QR-Code</option></select>
+    </label>
+    <label>Einzug
+      <select id="scan-source"><option value="Platen">Flachbett</option><option value="Feeder">ADF / Dokumenteneinzug</option></select>
+    </label>
+    <label>Auflösung
+      <select id="scan-dpi"><option value="150">150 dpi</option><option value="200">200 dpi</option><option value="300" selected>300 dpi</option><option value="600">600 dpi</option></select>
+    </label>
+    <label>Farbe
+      <select id="scan-color"><option value="RGB24">Farbe</option><option value="Grayscale8">Graustufen</option><option value="BlackAndWhite1">Schwarz-Weiß</option></select>
+    </label>
+  </div>
+  <button id="scan-button" class="button primary" type="button" disabled>Jetzt scannen</button>
+  <p id="scan-status" class="status-message" role="status"></p>
+  <div id="scan-preview" class="scan-preview" hidden></div>
+  <div id="manual-save" class="manual-save" hidden>
+    <label>Dateiname <input id="scan-filename" type="text" value="Scan"></label>
+    <label>Ordner <select id="scan-folder"></select></label>
+    <label>Dateiformat
+      <select id="scan-format"><option value="pdf">PDF (mehrseitig)</option><option value="jpg">JPG (ein Bild je Seite)</option><option value="png">PNG (ein Bild je Seite)</option></select>
+    </label>
+    <label class="check"><input id="scan-icloud" type="checkbox"> Zusätzlich in iCloud Drive speichern</label>
+    <button id="save-button" class="button primary" type="button">Scan speichern</button>
+  </div>
+</section>
+{% endblock %}

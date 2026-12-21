@@ -1,12 +1,7 @@
 const basePath = document.documentElement.dataset.basePath || '';
+const page = document.body.dataset.page;
 const api = (path) => `${basePath}/api/${path}`;
-const scannerList = document.getElementById('scanner-list');
-const scanButton = document.getElementById('scan-button');
-const preview = document.getElementById('scan-preview');
-const manualSave = document.getElementById('manual-save');
-let scanners = [];
-let selectedScanner = '';
-let currentScanId = '';
+const $ = (id) => document.getElementById(id);
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -16,7 +11,8 @@ function element(tag, className, text) {
 }
 
 function showMessage(message, isError = false, target = 'app-message') {
-  const node = document.getElementById(target);
+  const node = $(target);
+  if (!node) return;
   node.textContent = message;
   node.classList.toggle('error', isError);
 }
@@ -35,320 +31,375 @@ async function requestJson(path, options = {}) {
   return result;
 }
 
-function renderScanners() {
-  scannerList.replaceChildren();
-  if (!scanners.length) {
-    scannerList.append(element('p', 'muted', 'Keine Scanner gefunden. Prüfe, ob eSCL aktiviert ist.'));
-    scanButton.disabled = true;
-    return;
-  }
-  for (const scanner of scanners) {
-    const card = element('label', 'scanner-card');
-    const radio = document.createElement('input');
-    radio.type = 'radio';
-    radio.name = 'scanner';
-    radio.value = scanner.id;
-    radio.checked = selectedScanner === scanner.id;
-    radio.addEventListener('change', () => {
-      selectedScanner = scanner.id;
-      scanButton.disabled = false;
-    });
-    const copy = element('span');
-    copy.append(
-      element('span', 'scanner-name', scanner.name),
-      element('br'),
-      element('span', 'scanner-address', `${scanner.host}:${scanner.port} · ${scanner.scheme.toUpperCase()}`),
-    );
-    card.append(radio, copy);
-    scannerList.append(card);
-  }
-  if (!scanners.some((item) => item.id === selectedScanner)) selectedScanner = scanners[0].id;
-  const firstRadio = scannerList.querySelector('input');
-  if (firstRadio && !scannerList.querySelector('input:checked')) firstRadio.checked = true;
-  scanButton.disabled = false;
+async function refreshStatus() {
+  const status = await requestJson('status');
+  $('connection-status').textContent = `${status.scanner_count} Scanner verfügbar`;
+  $('icloud-status').textContent = status.icloud_configured ? 'iCloud verbunden' : 'iCloud nicht verbunden';
 }
 
-async function refreshDirectories() {
+async function refreshFolderSelect(selectId) {
   const {directories} = await requestJson('directories');
+  const select = $(selectId);
+  const current = select.value;
   const folders = directories.length ? directories : ['Eingang'];
-  for (const id of ['scan-folder', 'route-folder']) {
-    const select = document.getElementById(id);
-    const selected = select.value;
-    select.replaceChildren(...folders.map((folder) => {
-      const option = document.createElement('option');
-      option.value = folder;
-      option.textContent = folder;
-      return option;
-    }));
-    if (folders.includes(selected)) select.value = selected;
-  }
-}
-
-async function refreshRoutes() {
-  const {routes} = await requestJson('routes');
-  const list = document.getElementById('route-list');
-  list.replaceChildren();
-  if (!routes.length) {
-    list.append(element('p', 'muted', 'Noch keine QR-Regeln angelegt.'));
-    return;
-  }
-  for (const route of routes) {
-    const row = element('div', 'route-item');
-    const copy = element('div');
-    copy.append(
-      element('strong', '', route.code),
-      element('div', 'route-meta', `${route.folder} · ${route.format.toUpperCase()}${route.icloud ? ' · iCloud' : ''}`),
-    );
-    const actions = element('div', 'route-actions');
-    const qr = document.createElement('img');
-    qr.className = 'route-qr';
-    qr.alt = `QR-Code für ${route.code}`;
-    qr.src = api(`routes/${encodeURIComponent(route.id)}/qr.png`);
-    const qrDownload = document.createElement('a');
-    qrDownload.href = qr.src;
-    qrDownload.download = `scan-${safeFilePart(route.code)}.png`;
-    qrDownload.title = 'QR-Code herunterladen';
-    qrDownload.append(qr);
-    const remove = element('button', 'link-button', 'Entfernen');
-    remove.type = 'button';
-    remove.addEventListener('click', async () => {
-      try {
-        await requestJson(`routes/${encodeURIComponent(route.id)}`, {method: 'DELETE'});
-        await refreshRoutes();
-      } catch (error) {
-        showMessage(error.message, true);
-      }
-    });
-    actions.append(qrDownload, remove);
-    row.append(copy, actions);
-    list.append(row);
-  }
+  select.replaceChildren(...folders.map((folder) => {
+    const option = document.createElement('option');
+    option.value = folder;
+    option.textContent = folder;
+    return option;
+  }));
+  if (folders.includes(current)) select.value = current;
 }
 
 function safeFilePart(value) {
   return value.replace(/[^a-z0-9_-]+/gi, '-').replace(/^-+|-+$/g, '') || 'qr-code';
 }
 
-async function refreshStatus() {
-  const status = await requestJson('status');
-  const node = document.getElementById('connection-status');
-  node.textContent = `${status.scanner_count} Scanner · ${status.icloud_configured ? 'iCloud verbunden' : 'iCloud optional'}`;
-  document.getElementById('icloud-status').textContent = status.icloud_configured ? 'Verbunden' : 'Nicht verbunden';
-}
+async function initScanPage() {
+  const scannerList = $('scanner-list');
+  const scanButton = $('scan-button');
+  const preview = $('scan-preview');
+  const manualSave = $('manual-save');
+  let scanners = [];
+  let selectedScanner = '';
+  let currentScanId = '';
 
-async function discoverScanners() {
-  const button = document.getElementById('discover-button');
-  button.disabled = true;
-  button.textContent = 'Suche läuft …';
-  scannerList.replaceChildren(element('p', 'muted', 'Suche im lokalen Netzwerk nach eSCL-Scannern …'));
-  try {
-    const result = await requestJson('scanners/discover', {method: 'POST'});
-    scanners = result.scanners;
-    selectedScanner = scanners[0]?.id || '';
-    renderScanners();
-    showMessage(scanners.length ? `${scanners.length} Scanner gefunden.` : 'Es wurden keine Scanner gefunden.');
-    await refreshStatus();
-  } catch (error) {
-    scannerList.replaceChildren(element('p', 'muted', error.message));
-    showMessage(error.message, true);
-  } finally {
-    button.disabled = false;
-    button.textContent = 'Scanner suchen';
-  }
-}
-
-document.getElementById('manual-scanner-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const button = event.currentTarget.querySelector('button');
-  const status = document.getElementById('scanner-manual-status');
-  button.disabled = true;
-  status.textContent = 'Prüfe eSCL-Verbindung …';
-  status.classList.remove('error');
-  try {
-    const scanner = await requestJson('scanners/manual', {
-      method: 'POST',
-      body: JSON.stringify({
-        host: document.getElementById('scanner-ip').value,
-        port: document.getElementById('scanner-port').value,
-        root: document.getElementById('scanner-root').value,
-      }),
-    });
-    scanners = [...scanners.filter((item) => item.id !== scanner.id), scanner];
-    selectedScanner = scanner.id;
-    renderScanners();
-    status.textContent = `Verbunden: ${scanner.name} (${scanner.base_url})`;
-  } catch (error) {
-    status.textContent = error.message;
-    status.classList.add('error');
-  } finally {
-    button.disabled = false;
-  }
-});
-
-async function startScan() {
-  if (!selectedScanner) return;
-  scanButton.disabled = true;
-  preview.replaceChildren();
-  preview.hidden = true;
-  manualSave.hidden = true;
-  showMessage('Scan läuft. Der Scanner kann für mehrere Seiten einige Zeit benötigen.', false, 'scan-status');
-  try {
-    const result = await requestJson('scan', {
-      method: 'POST',
-      body: JSON.stringify({
-        scanner_id: selectedScanner,
-        mode: document.getElementById('scan-mode').value,
-        source: document.getElementById('scan-source').value,
-        dpi: Number(document.getElementById('scan-dpi').value),
-        color: document.getElementById('scan-color').value,
-      }),
-    });
-    if (result.saved) {
-      showMessage(`Automatisch gespeichert: ${result.saved.join(', ')}${result.icloud.length ? ' · iCloud-Synchronisierung abgeschlossen.' : ''}`, false, 'scan-status');
-      await refreshDirectories();
-      return;
-    }
-    if (result.error) {
-      currentScanId = result.scan_id || '';
-      throw new Error(result.qr_code ? `${result.error} Erkannter Code: ${result.qr_code}` : result.error);
-    }
-    currentScanId = result.scan_id;
-    preview.replaceChildren(...result.page_urls.map((url, index) => {
+  function showPendingScan(scanId, pageUrls, pages) {
+    currentScanId = scanId;
+    sessionStorage.setItem('scanserver-pending-scan', JSON.stringify({
+      scanId,
+      pageUrls,
+      pages,
+    }));
+    preview.replaceChildren(...pageUrls.map((url, index) => {
       const image = document.createElement('img');
       image.src = `${url}?t=${Date.now()}`;
       image.alt = `Scan-Seite ${index + 1}`;
       return image;
     }));
     preview.hidden = false;
-    manualSave.hidden = document.getElementById('scan-mode').value !== 'manual';
-    showMessage(`${result.pages} Seite(n) gescannt.`, false, 'scan-status');
-  } catch (error) {
-    if (error.payload?.scan_id) {
-      currentScanId = error.payload.scan_id;
-      preview.replaceChildren(...(error.payload.page_urls || []).map((url, index) => {
-        const image = document.createElement('img');
-        image.src = `${url}?t=${Date.now()}`;
-        image.alt = `Scan-Seite ${index + 1}`;
-        return image;
-      }));
-      preview.hidden = false;
-      manualSave.hidden = false;
+    manualSave.hidden = false;
+  }
+
+  function renderScanners() {
+    scannerList.replaceChildren();
+    if (!scanners.length) {
+      scannerList.append(element('p', 'muted', 'Keine Scanner gefunden. Prüfe eSCL oder verbinde ein Gerät über seine IP.'));
+      scanButton.disabled = true;
+      return;
     }
-    showMessage(error.message, true, 'scan-status');
-  } finally {
-    scanButton.disabled = !scanners.length;
+    if (!scanners.some((scanner) => scanner.id === selectedScanner)) selectedScanner = scanners[0].id;
+    for (const scanner of scanners) {
+      const card = element('label', 'scanner-card');
+      const radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = 'scanner';
+      radio.value = scanner.id;
+      radio.checked = selectedScanner === scanner.id;
+      radio.addEventListener('change', () => {
+        selectedScanner = scanner.id;
+        scanButton.disabled = false;
+      });
+      const copy = element('span');
+      copy.append(
+        element('span', 'scanner-name', scanner.name),
+        element('br'),
+        element('span', 'scanner-address', `${scanner.host}:${scanner.port} · ${scanner.scheme.toUpperCase()}`),
+      );
+      card.append(radio, copy);
+      scannerList.append(card);
+    }
+    scanButton.disabled = false;
+  }
+
+  async function discoverScanners() {
+    const button = $('discover-button');
+    button.disabled = true;
+    button.textContent = 'Suche läuft …';
+    scannerList.replaceChildren(element('p', 'muted', 'Suche im lokalen Netzwerk nach eSCL-Scannern …'));
+    try {
+      const result = await requestJson('scanners/discover', {method: 'POST'});
+      scanners = result.scanners;
+      selectedScanner = scanners[0]?.id || '';
+      renderScanners();
+      showMessage(scanners.length ? `${scanners.length} Scanner gefunden.` : 'Keine Scanner gefunden. Nutze unten die manuelle IP-Verbindung.');
+      await refreshStatus();
+    } catch (error) {
+      scannerList.replaceChildren(element('p', 'muted', error.message));
+      showMessage(error.message, true);
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Im Netzwerk suchen';
+    }
+  }
+
+  $('discover-button').addEventListener('click', discoverScanners);
+  $('manual-scanner-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const button = event.currentTarget.querySelector('button');
+    button.disabled = true;
+    showMessage('Prüfe eSCL-Verbindung …', false, 'scanner-manual-status');
+    try {
+      const scanner = await requestJson('scanners/manual', {
+        method: 'POST',
+        body: JSON.stringify({
+          host: $('scanner-ip').value,
+          port: $('scanner-port').value,
+          root: $('scanner-root').value,
+        }),
+      });
+      scanners = [...scanners.filter((item) => item.id !== scanner.id), scanner];
+      selectedScanner = scanner.id;
+      renderScanners();
+      showMessage(`Verbunden: ${scanner.name} (${scanner.base_url})`, false, 'scanner-manual-status');
+      await refreshStatus();
+    } catch (error) {
+      showMessage(error.message, true, 'scanner-manual-status');
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  $('scan-button').addEventListener('click', async () => {
+    if (!selectedScanner) return;
+    scanButton.disabled = true;
+    preview.replaceChildren();
+    preview.hidden = true;
+    manualSave.hidden = true;
+    showMessage('Scan läuft. Mehrere Seiten können einige Zeit benötigen.', false, 'scan-status');
+    try {
+      const result = await requestJson('scan', {
+        method: 'POST',
+        body: JSON.stringify({
+          scanner_id: selectedScanner,
+          mode: $('scan-mode').value,
+          source: $('scan-source').value,
+          dpi: Number($('scan-dpi').value),
+          color: $('scan-color').value,
+        }),
+      });
+      if (result.saved) {
+        sessionStorage.removeItem('scanserver-pending-scan');
+        showMessage(`Automatisch gespeichert: ${result.saved.join(', ')}${result.icloud.length ? ' · iCloud-Synchronisierung abgeschlossen.' : ''}`, false, 'scan-status');
+        return;
+      }
+      showPendingScan(result.scan_id, result.page_urls, result.pages);
+      manualSave.hidden = $('scan-mode').value !== 'manual';
+      showMessage(`${result.pages} Seite(n) gescannt.`, false, 'scan-status');
+    } catch (error) {
+      if (error.payload?.scan_id) {
+        showPendingScan(
+          error.payload.scan_id,
+          error.payload.page_urls || [],
+          (error.payload.page_urls || []).length,
+        );
+      }
+      showMessage(error.message, true, 'scan-status');
+    } finally {
+      scanButton.disabled = !scanners.length;
+    }
+  });
+
+  $('save-button').addEventListener('click', async () => {
+    if (!currentScanId) return;
+    const button = $('save-button');
+    button.disabled = true;
+    try {
+      const result = await requestJson(`scans/${encodeURIComponent(currentScanId)}/save`, {
+        method: 'POST',
+        body: JSON.stringify({
+          folder: $('scan-folder').value,
+          filename: $('scan-filename').value,
+          format: $('scan-format').value,
+          icloud: $('scan-icloud').checked,
+        }),
+      });
+      currentScanId = '';
+      sessionStorage.removeItem('scanserver-pending-scan');
+      manualSave.hidden = true;
+      showMessage(`Gespeichert: ${result.saved.join(', ')}${result.icloud.length ? ' · iCloud-Synchronisierung abgeschlossen.' : ''}`, false, 'scan-status');
+    } catch (error) {
+      showMessage(error.message, true, 'scan-status');
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  try {
+    scanners = (await requestJson('scanners')).scanners;
+    selectedScanner = scanners[0]?.id || '';
+    renderScanners();
+    await refreshFolderSelect('scan-folder');
+    const savedScan = JSON.parse(sessionStorage.getItem('scanserver-pending-scan') || 'null');
+    if (savedScan?.scanId && Array.isArray(savedScan.pageUrls)) {
+      $('scan-mode').value = 'manual';
+      showPendingScan(savedScan.scanId, savedScan.pageUrls, savedScan.pages);
+      showMessage(`${savedScan.pages} Seite(n) noch nicht gespeichert.`, false, 'scan-status');
+    }
+  } catch (error) {
+    showMessage(error.message, true);
   }
 }
 
-document.getElementById('discover-button').addEventListener('click', discoverScanners);
-scanButton.addEventListener('click', startScan);
-
-document.getElementById('directory-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  try {
-    const result = await requestJson('directories', {
-      method: 'POST',
-      body: JSON.stringify({path: document.getElementById('directory-path').value}),
-    });
-    document.getElementById('directory-path').value = '';
-    await refreshDirectories();
-    showMessage(`Ordner „${result.directory}“ wurde angelegt.`);
-  } catch (error) {
-    showMessage(error.message, true);
-  }
-});
-
-document.getElementById('route-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  try {
-    await requestJson('routes', {
-      method: 'POST',
-      body: JSON.stringify({
-        code: document.getElementById('route-code').value,
-        folder: document.getElementById('route-folder').value,
-        filename: document.getElementById('route-filename').value,
-        format: document.getElementById('route-format').value,
-        icloud: document.getElementById('route-icloud').checked,
-      }),
-    });
-    document.getElementById('route-code').value = '';
-    await refreshRoutes();
-    showMessage('QR-Ablageregel wurde angelegt. Den QR-Code kannst du rechts speichern oder drucken.');
-  } catch (error) {
-    showMessage(error.message, true);
-  }
-});
-
-document.getElementById('save-button').addEventListener('click', async () => {
-  if (!currentScanId) return;
-  const button = document.getElementById('save-button');
-  button.disabled = true;
-  try {
-    const result = await requestJson(`scans/${encodeURIComponent(currentScanId)}/save`, {
-      method: 'POST',
-      body: JSON.stringify({
-        folder: document.getElementById('scan-folder').value,
-        filename: document.getElementById('scan-filename').value,
-        format: document.getElementById('scan-format').value,
-        icloud: document.getElementById('scan-icloud').checked,
-      }),
-    });
-    currentScanId = '';
-    manualSave.hidden = true;
-    showMessage(`Gespeichert: ${result.saved.join(', ')}${result.icloud.length ? ' · iCloud-Synchronisierung abgeschlossen.' : ''}`, false, 'scan-status');
-    await refreshDirectories();
-  } catch (error) {
-    showMessage(error.message, true, 'scan-status');
-  } finally {
-    button.disabled = false;
-  }
-});
-
-document.getElementById('icloud-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const passwordInput = document.getElementById('apple-password');
-  try {
-    const result = await requestJson('icloud/setup', {
-      method: 'POST',
-      body: JSON.stringify({
-        apple_id: document.getElementById('apple-id').value,
-        password: passwordInput.value,
-      }),
-    });
-    passwordInput.value = '';
-    if (result.needs_2fa) {
-      document.getElementById('icloud-verify-form').hidden = false;
-      showMessage(result.prompt);
-    } else {
-      showMessage('iCloud Drive ist verbunden.');
-      await refreshStatus();
+async function initDirectoriesPage() {
+  const list = $('directory-list');
+  async function refreshDirectories() {
+    const {directories} = await requestJson('directories');
+    list.replaceChildren();
+    if (!directories.length) {
+      list.append(element('p', 'muted', 'Noch keine Ordner angelegt.'));
+      return;
     }
-  } catch (error) {
-    passwordInput.value = '';
-    showMessage(error.message, true);
-  }
-});
-
-document.getElementById('icloud-verify-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  try {
-    const result = await requestJson('icloud/verify', {
-      method: 'POST',
-      body: JSON.stringify({code: document.getElementById('apple-code').value}),
-    });
-    document.getElementById('apple-code').value = '';
-    if (!result.needs_2fa) {
-      document.getElementById('icloud-verify-form').hidden = true;
-      showMessage('iCloud Drive ist verbunden.');
-      await refreshStatus();
-    } else {
-      showMessage(result.prompt);
+    for (const directory of directories) {
+      const row = element('div', 'directory-item');
+      row.append(element('span', 'directory-icon', 'DIR'), element('strong', '', directory));
+      list.append(row);
     }
-  } catch (error) {
-    showMessage(error.message, true);
   }
-});
 
-Promise.all([refreshDirectories(), refreshRoutes(), refreshStatus()]).catch((error) => {
-  showMessage(`Initialisierung fehlgeschlagen: ${error.message}`, true);
-});
+  $('refresh-directories').addEventListener('click', () => {
+    refreshDirectories().catch((error) => showMessage(error.message, true, 'directory-status'));
+  });
+  $('directory-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try {
+      const result = await requestJson('directories', {
+        method: 'POST',
+        body: JSON.stringify({path: $('directory-path').value}),
+      });
+      $('directory-path').value = '';
+      await refreshDirectories();
+      showMessage(`Ordner „${result.directory}“ wurde angelegt.`, false, 'directory-status');
+    } catch (error) {
+      showMessage(error.message, true, 'directory-status');
+    }
+  });
+  await refreshDirectories();
+}
+
+async function initRoutesPage() {
+  const list = $('route-list');
+  async function refreshRoutes() {
+    const {routes} = await requestJson('routes');
+    list.replaceChildren();
+    if (!routes.length) {
+      list.append(element('p', 'muted', 'Noch keine QR-Regeln angelegt.'));
+      return;
+    }
+    for (const route of routes) {
+      const row = element('div', 'route-item');
+      const copy = element('div');
+      copy.append(
+        element('strong', '', route.code),
+        element('div', 'route-meta', `${route.folder} · ${route.format.toUpperCase()}${route.icloud ? ' · iCloud' : ''}`),
+      );
+      const actions = element('div', 'route-actions');
+      const qr = document.createElement('img');
+      qr.className = 'route-qr';
+      qr.alt = `QR-Code für ${route.code}`;
+      qr.src = api(`routes/${encodeURIComponent(route.id)}/qr.png`);
+      const download = document.createElement('a');
+      download.href = qr.src;
+      download.download = `scan-${safeFilePart(route.code)}.png`;
+      download.title = 'QR-Code herunterladen';
+      download.append(qr);
+      const remove = element('button', 'link-button', 'Entfernen');
+      remove.type = 'button';
+      remove.addEventListener('click', async () => {
+        try {
+          await requestJson(`routes/${encodeURIComponent(route.id)}`, {method: 'DELETE'});
+          await refreshRoutes();
+        } catch (error) {
+          showMessage(error.message, true, 'route-status');
+        }
+      });
+      actions.append(download, remove);
+      row.append(copy, actions);
+      list.append(row);
+    }
+  }
+
+  $('refresh-routes').addEventListener('click', () => {
+    refreshRoutes().catch((error) => showMessage(error.message, true, 'route-status'));
+  });
+  $('route-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try {
+      await requestJson('routes', {
+        method: 'POST',
+        body: JSON.stringify({
+          code: $('route-code').value,
+          folder: $('route-folder').value,
+          filename: $('route-filename').value,
+          format: $('route-format').value,
+          icloud: $('route-icloud').checked,
+        }),
+      });
+      $('route-code').value = '';
+      await refreshRoutes();
+      showMessage('QR-Ablageregel wurde gespeichert.', false, 'route-status');
+    } catch (error) {
+      showMessage(error.message, true, 'route-status');
+    }
+  });
+  await Promise.all([refreshFolderSelect('route-folder'), refreshRoutes()]);
+}
+
+async function initIcloudPage() {
+  async function refreshIcloudStatus() {
+    const status = await requestJson('icloud/status');
+    showMessage(status.configured ? 'iCloud Drive ist verbunden.' : 'iCloud Drive ist noch nicht verbunden.', false, 'icloud-status-detail');
+  }
+
+  $('icloud-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const passwordInput = $('apple-password');
+    try {
+      const result = await requestJson('icloud/setup', {
+        method: 'POST',
+        body: JSON.stringify({
+          apple_id: $('apple-id').value,
+          password: passwordInput.value,
+        }),
+      });
+      passwordInput.value = '';
+      if (result.needs_2fa) {
+        $('icloud-verify-form').hidden = false;
+        showMessage(result.prompt, false, 'icloud-status-detail');
+      } else {
+        showMessage('iCloud Drive ist verbunden.', false, 'icloud-status-detail');
+        await refreshStatus();
+      }
+    } catch (error) {
+      passwordInput.value = '';
+      showMessage(error.message, true, 'icloud-status-detail');
+    }
+  });
+
+  $('icloud-verify-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try {
+      const result = await requestJson('icloud/verify', {
+        method: 'POST',
+        body: JSON.stringify({code: $('apple-code').value}),
+      });
+      $('apple-code').value = '';
+      if (!result.needs_2fa) {
+        $('icloud-verify-form').hidden = true;
+        showMessage('iCloud Drive ist verbunden.', false, 'icloud-status-detail');
+        await refreshStatus();
+      } else {
+        showMessage(result.prompt, false, 'icloud-status-detail');
+      }
+    } catch (error) {
+      showMessage(error.message, true, 'icloud-status-detail');
+    }
+  });
+  await refreshIcloudStatus();
+}
+
+refreshStatus().catch((error) => showMessage(`Status konnte nicht geladen werden: ${error.message}`, true));
+if (page === 'scan') initScanPage().catch((error) => showMessage(error.message, true));
+if (page === 'directories') initDirectoriesPage().catch((error) => showMessage(error.message, true, 'directory-status'));
+if (page === 'routes') initRoutesPage().catch((error) => showMessage(error.message, true, 'route-status'));
+if (page === 'icloud') initIcloudPage().catch((error) => showMessage(error.message, true, 'icloud-status-detail'));
