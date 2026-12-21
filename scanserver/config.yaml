@@ -1,10 +1,11 @@
 name: "Scan Server"
 slug: "scanserver"
 description: "Netzwerk-Scanner entdecken, manuell scannen oder QR-gesteuert ablegen."
-version: "0.1.1"
+version: "0.1.2"
 arch:
   - amd64
   - aarch64
+host_network: true
 startup: application
 boot: auto
 init: false

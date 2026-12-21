@@ -38,6 +38,7 @@ main { display: grid; gap: 16px; }
 .scanner-name { font-weight: 700; }
 .scanner-address, .help, .muted { color: var(--muted); font-size: .88rem; }
 .help { margin-top: 14px; }
+.manual-scanner { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; align-items: end; margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; align-items: end; }
 label { display: grid; gap: 7px; color: #dce5ef; font-size: .9rem; font-weight: 600; }
 input, select { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; outline: none; background: #0f1928; color: var(--text); }

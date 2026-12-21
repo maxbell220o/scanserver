@@ -17,6 +17,9 @@ in iCloud Drive kopiert. Ein MCP-Server ist noch nicht enthalten.
 
 - **Scanner suchen** findet Scanner im lokalen Netz über mDNS-Dienste
   `_uscan._tcp` und `_uscans._tcp`. Der Scanner muss Mopria/eSCL unterstützen.
+  Die App nutzt Host-Netzwerkzugriff für mDNS. Falls Router oder VLANs
+  Multicast blockieren, gib die private Scanner-IP im Bereich **Scanner** ein;
+  die App prüft die üblichen eSCL-Ports automatisch.
 - **Manuell speichern** scannt Seiten und zeigt eine Vorschau. Danach wählst du
   Ordner, Dateiname, PDF/JPG/PNG sowie optional iCloud Drive selbst.
 - **Automatisch per QR-Code** sucht in den gescannten Seiten nach einem QR-Code.

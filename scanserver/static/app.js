@@ -157,6 +157,34 @@ async function discoverScanners() {
   }
 }
 
+document.getElementById('manual-scanner-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector('button');
+  const status = document.getElementById('scanner-manual-status');
+  button.disabled = true;
+  status.textContent = 'Prüfe eSCL-Verbindung …';
+  status.classList.remove('error');
+  try {
+    const scanner = await requestJson('scanners/manual', {
+      method: 'POST',
+      body: JSON.stringify({
+        host: document.getElementById('scanner-ip').value,
+        port: document.getElementById('scanner-port').value,
+        root: document.getElementById('scanner-root').value,
+      }),
+    });
+    scanners = [...scanners.filter((item) => item.id !== scanner.id), scanner];
+    selectedScanner = scanner.id;
+    renderScanners();
+    status.textContent = `Verbunden: ${scanner.name} (${scanner.base_url})`;
+  } catch (error) {
+    status.textContent = error.message;
+    status.classList.add('error');
+  } finally {
+    button.disabled = false;
+  }
+});
+
 async function startScan() {
   if (!selectedScanner) return;
   scanButton.disabled = true;

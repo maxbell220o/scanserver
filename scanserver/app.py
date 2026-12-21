@@ -2,6 +2,7 @@
 """Home Assistant ingress app for network scanning and QR-based filing."""
 
 import io
+import ipaddress
 import json
 import logging
 import os
@@ -200,6 +201,32 @@ def discover_scanners(duration=4):
 def scanner_url(scanner, suffix):
     root = scanner["root"].strip("/")
     return f'{scanner["base_url"]}/{quote(root, safe="/")}/{suffix.lstrip("/")}'
+
+
+def manual_scanner_candidates(host, port):
+    try:
+        address = ipaddress.ip_address(host.strip("[]"))
+    except ValueError as exc:
+        raise ValueError("Bitte eine gültige IPv4- oder IPv6-Adresse eingeben.") from exc
+    if (
+        not (address.is_private or address.is_link_local)
+        or address.is_loopback
+        or address.is_multicast
+        or address.is_unspecified
+    ):
+        raise ValueError("Der Scanner muss eine private LAN-IP-Adresse haben.")
+    if port:
+        ports = (port,)
+    else:
+        ports = (80, 443, 8443, 8080)
+    schemes = {80: "http", 443: "https", 8443: "https", 8080: "http"}
+    candidates = []
+    uri_host = f"[{address}]" if address.version == 6 else str(address)
+    for candidate_port in ports:
+        preferred = schemes.get(candidate_port, "http")
+        for scheme in (preferred, "https" if preferred == "http" else "http"):
+            candidates.append((scheme, candidate_port, uri_host))
+    return candidates
 
 
 def request_scanner(url, method="GET", body=None, content_type=None, timeout=120):
@@ -549,6 +576,59 @@ def api_discover_scanners():
 @app.get("/api/scanners")
 def api_scanners():
     return jsonify({"scanners": list(discovered_scanners.values())})
+
+
+@app.post("/api/scanners/manual")
+def api_add_manual_scanner():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Ungültige Scanner-Adresse."}), 400
+    host = str(payload.get("host") or "").strip()
+    root = str(payload.get("root") or "eSCL").strip("/")
+    if not root or any(part in (".", "..") for part in root.split("/")):
+        return jsonify({"error": "Der eSCL-Pfad ist ungültig."}), 400
+    try:
+        port_text = str(payload.get("port") or "").strip()
+        port = int(port_text) if port_text else None
+        if port is not None and not 1 <= port <= 65535:
+            raise ValueError("Der Port muss zwischen 1 und 65535 liegen.")
+        candidates = manual_scanner_candidates(host, port)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    for scheme, candidate_port, uri_host in candidates:
+        base_url = f"{scheme}://{uri_host}:{candidate_port}"
+        scanner = {
+            "id": f"{host}:{candidate_port}:{scheme}",
+            "name": f"Scanner {host}",
+            "host": host,
+            "port": candidate_port,
+            "scheme": scheme,
+            "root": root,
+            "base_url": base_url,
+        }
+        try:
+            status, body, _ = request_scanner(
+                scanner_url(scanner, "ScannerCapabilities"),
+                timeout=5,
+            )
+        except RuntimeError:
+            continue
+        if status < 200 or status >= 300:
+            continue
+        try:
+            ElementTree.fromstring(body)
+        except ElementTree.ParseError:
+            continue
+        with discovery_lock:
+            discovered_scanners[scanner["id"]] = scanner
+        return jsonify(scanner), 201
+    return jsonify({
+        "error": (
+            "Kein eSCL-Endpunkt gefunden. Prüfe IP-Adresse, Port und eSCL-Pfad "
+            "(üblich: eSCL)."
+        ),
+    }), 400
 
 
 @app.post("/api/scan")

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111827">
   <title>Scan Server · Home Assistant</title>
-  <link rel="stylesheet" href="{{ base_path }}/static/styles.css?v=0.1.1">
+  <link rel="stylesheet" href="{{ base_path }}/static/styles.css?v=0.1.2">
 </head>
 <body>
   <div class="shell">
@@ -26,6 +26,19 @@
         </div>
         <div id="scanner-list" class="scanner-list"><p class="muted">Noch keine Scanner gefunden.</p></div>
         <p id="scanner-hint" class="help">Scanner müssen Mopria/eSCL unterstützen und im selben Netzwerk erreichbar sein.</p>
+        <form id="manual-scanner-form" class="manual-scanner">
+          <label>Scanner-IP
+            <input id="scanner-ip" type="text" inputmode="decimal" placeholder="z. B. 192.168.1.50" required>
+          </label>
+          <label>Port (optional)
+            <input id="scanner-port" type="number" min="1" max="65535" placeholder="Automatisch">
+          </label>
+          <label>eSCL-Pfad
+            <input id="scanner-root" type="text" value="eSCL" required>
+          </label>
+          <button class="button secondary" type="submit">IP verbinden</button>
+        </form>
+        <p id="scanner-manual-status" class="status-message" role="status"></p>
       </section>
 
       <section class="panel">
@@ -101,6 +114,6 @@
     </main>
     <footer>Scan-Dateien: <code>/media/scanserver</code> · iCloud Drive: <code>Scan Server</code></footer>
   </div>
-  <script src="{{ base_path }}/static/app.js?v=0.1.1" defer></script>
+  <script src="{{ base_path }}/static/app.js?v=0.1.2" defer></script>
 </body>
 </html>

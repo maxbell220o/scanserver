@@ -121,6 +121,32 @@ class ScanServerTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 404)
 
+    def test_manual_scanner_rejects_public_ip(self):
+        response = self.client.post(
+            "/api/scanners/manual",
+            json={"host": "8.8.8.8"},
+            environ_base=self.environ,
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("private LAN-IP", response.get_json()["error"])
+
+    def test_manual_scanner_checks_capabilities_and_adds_device(self):
+        with patch.object(
+            app,
+            "request_scanner",
+            return_value=(200, b"<ScannerCapabilities/>", {}),
+        ) as probe:
+            response = self.client.post(
+                "/api/scanners/manual",
+                json={"host": "192.168.1.45", "root": "eSCL"},
+                environ_base=self.environ,
+            )
+        self.assertEqual(response.status_code, 201)
+        scanner = response.get_json()
+        self.assertEqual(scanner["base_url"], "http://192.168.1.45:80")
+        self.assertIn(scanner["id"], app.discovered_scanners)
+        probe.assert_called_once()
+
     def test_scan_settings_reject_invalid_resolution(self):
         with self.assertRaises(ValueError):
             app.scan_settings_xml("Platen", 72, "RGB24")
